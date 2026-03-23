@@ -258,7 +258,10 @@
             btnUnit.className = 'px-4 py-3 border-2 border-blue-600 bg-blue-50 text-blue-700 rounded-lg font-medium transition-colors';
             btnBox.className = 'px-4 py-3 border-2 border-slate-300 bg-white text-slate-700 rounded-lg font-medium hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 transition-colors';
             quantityLabel.textContent = '(Unidades)';
-            const pricePerUnit = parseFloat(currentProduct.precio_venta) / parseInt(currentProduct.units_per_box);
+            
+            // Preferir el precio_venta_unitario manual si existe (> 0)
+            const manualUnitPrice = parseFloat(currentProduct.precio_venta_unitario);
+            const pricePerUnit = (manualUnitPrice > 0) ? manualUnitPrice : (parseFloat(currentProduct.precio_venta) / parseInt(currentProduct.units_per_box));
             document.getElementById('modal-product-price').textContent = `$${pricePerUnit.toFixed(2)} por unidad`;
         }
         
@@ -267,15 +270,18 @@
     }
 
     function updateStockInfo() {
-        const stockBoxes = parseInt(currentProduct.stock_boxes);
-        const unitsPerBox = parseInt(currentProduct.units_per_box);
-        const totalUnits = stockBoxes * unitsPerBox;
+        const stockBoxes = parseInt(currentProduct.stock_boxes) || 0;
+        const unitsPerBox = parseInt(currentProduct.units_per_box) || 1;
+        const stockLoose = parseInt(currentProduct.stock_loose) || 0;
+        
+        // Total Unidades Real = (Cajas x Unidades por Caja) + Unidades Sueltas
+        const totalUnits = (stockBoxes * unitsPerBox) + stockLoose;
         
         if (saleType === 'box') {
-            document.getElementById('stock-info').textContent = `Stock disponible: ${stockBoxes} cajas`;
+            document.getElementById('stock-info').textContent = `Stock disponible: ${stockBoxes} cajas + ${stockLoose} unidades sueltas`;
             document.getElementById('quantity-input').max = stockBoxes;
         } else {
-            document.getElementById('stock-info').textContent = `Stock disponible: ${totalUnits} unidades (${stockBoxes} cajas)`;
+            document.getElementById('stock-info').textContent = `Stock disponible: ${totalUnits} unidades totales`;
             document.getElementById('quantity-input').max = totalUnits;
         }
     }
@@ -306,13 +312,16 @@
     function updateModalTotal() {
         const quantity = parseInt(document.getElementById('quantity-input').value) || 0;
         const pricePerBox = parseFloat(currentProduct.precio_venta);
-        const unitsPerBox = parseInt(currentProduct.units_per_box);
+        const unitsPerBox = parseInt(currentProduct.units_per_box) || 1;
+        
+        // Preferir el precio_venta_unitario manual si existe (> 0)
+        const manualUnitPrice = parseFloat(currentProduct.precio_venta_unitario);
+        const pricePerUnit = (manualUnitPrice > 0) ? manualUnitPrice : (pricePerBox / unitsPerBox);
         
         let total = 0;
         if (saleType === 'box') {
             total = quantity * pricePerBox;
         } else {
-            const pricePerUnit = pricePerBox / unitsPerBox;
             total = quantity * pricePerUnit;
         }
         
@@ -328,7 +337,11 @@
         }
 
         const pricePerBox = parseFloat(currentProduct.precio_venta);
-        const unitsPerBox = parseInt(currentProduct.units_per_box);
+        const unitsPerBox = parseInt(currentProduct.units_per_box) || 1;
+        
+        // Preferir el precio_venta_unitario manual si existe (> 0)
+        const manualUnitPrice = parseFloat(currentProduct.precio_venta_unitario);
+        const pricePerUnit = (manualUnitPrice > 0) ? manualUnitPrice : (pricePerBox / unitsPerBox);
         
         let unitPrice, totalUnits, subtotal;
         
@@ -337,7 +350,7 @@
             totalUnits = quantity * unitsPerBox;
             subtotal = quantity * pricePerBox;
         } else {
-            unitPrice = pricePerBox / unitsPerBox;
+            unitPrice = pricePerUnit;
             totalUnits = quantity;
             subtotal = quantity * unitPrice;
         }
