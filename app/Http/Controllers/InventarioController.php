@@ -40,73 +40,65 @@ class InventarioController extends Controller
     public function store(Request $request)
     {
         try {
-            // Validar datos
+            // Validar datos con los nuevos campos
             $validated = $request->validate([
+                'barcode' => 'nullable|string|max:100|unique:products',
                 'name' => 'required|string|max:255',
-                'code' => 'nullable|string|max:100|unique:products',
                 'laboratory' => 'nullable|string|max:255',
-                'package_type' => 'required|string|max:100',
-                'presentation' => 'nullable|string|max:255',
-                'expiration_date' => 'required|date',
                 'stock_boxes' => 'required|integer|min:0',
                 'units_per_box' => 'required|integer|min:1',
-                'loose_stock' => 'nullable|integer|min:0',
+                'stock_loose' => 'nullable|integer|min:0',
+                'total_stock' => 'nullable|integer|min:0',
                 'cost_price' => 'required|numeric|min:0',
-                'precio_venta' => 'required|numeric|min:0',
-                'precio_venta_unitario' => 'nullable|numeric|min:0',
-                'iva' => 'nullable|numeric|min:0|max:100',
-                'profit_margin' => 'nullable|numeric|min:0',
+                'iva_percentage' => 'required|numeric|min:0|max:100',
+                'profit_amount' => 'required|numeric|min:0',
+                'sale_price_box' => 'required|numeric|min:0',
+                'sale_price_unit' => 'required|numeric|min:0',
+                'expiration_date' => 'required|date',
             ]);
 
             // Calcular totales de inventario
             $stockBoxes = $validated['stock_boxes'];
             $unitsPerBox = $validated['units_per_box'];
-            $looseStock = $validated['loose_stock'] ?? 0;
+            $stockLoose = $validated['stock_loose'] ?? 0;
 
             // Total de unidades: (Cajas × Unidades Por Caja) + Stock Suelto
-            $totalUnits = ($stockBoxes * $unitsPerBox) + $looseStock;
+            $totalUnits = ($stockBoxes * $unitsPerBox) + $stockLoose;
 
-            // Obtener IVA global del sistema si no se proporciona
-            $iva = $validated['iva'] ?? \App\Models\UserSetting::get('iva_global', 15);
+            // Generar barcode si no fue proporcionado
+            $barcode = $validated['barcode'] ?? 'PROD-' . time() . '-' . rand(1000, 9999);
 
-            // Generar presentación si no fue proporcionada
-            $presentation = $validated['presentation'] ?? Product::generatePresentation(
+            // Generar presentación automática
+            $presentation = Product::generatePresentation(
                 $validated['name'],
-                $validated['package_type'],
+                'Caja', // Tipo de paquete por defecto
                 $unitsPerBox
             );
 
-            // Calcular precio unitario si no fue proporcionado
-            $precioVentaUnitario = $validated['precio_venta_unitario'] ?? 0;
-
-            // Calcular ganancia
-            $ganancia = $validated['precio_venta'] - $validated['cost_price'];
-            $gananciaTotal = $ganancia * $stockBoxes;
-
-            // Generar barcode único
-            $barcode = 'PROD-' . time() . '-' . rand(1000, 9999);
-
-            // Crear producto
+            // Crear producto con los nuevos campos
             $product = Product::create([
                 'barcode' => $barcode,
                 'name' => $validated['name'],
-                'code' => $validated['code'],
                 'laboratory' => $validated['laboratory'],
-                'package_type' => $validated['package_type'],
+                'package_type' => 'Caja',
                 'presentation' => $presentation,
                 'expiration_date' => $validated['expiration_date'],
                 'stock_boxes' => $stockBoxes,
                 'units_per_box' => $unitsPerBox,
-                'stock_loose' => $looseStock,
+                'stock_loose' => $stockLoose,
                 'stock_units' => $totalUnits,
                 'total_units' => $totalUnits,
                 'cost_price' => $validated['cost_price'],
-                'precio_venta' => $validated['precio_venta'],
-                'precio_venta_unitario' => round($precioVentaUnitario, 4),
-                'iva_percentage' => $iva,
-                'profit_margin' => $validated['profit_margin'] ?? 30,
-                'profit_amount' => round($ganancia, 2),
-                'profit_amount_total' => round($gananciaTotal, 2),
+                'iva_percentage' => $validated['iva_percentage'],
+                'profit_amount' => $validated['profit_amount'],
+                'sale_price_box' => $validated['sale_price_box'],
+                'sale_price_unit' => $validated['sale_price_unit'],
+                // Campos calculados para compatibilidad
+                'precio_venta' => $validated['sale_price_box'],
+                'precio_venta_unitario' => $validated['sale_price_unit'],
+                'profit_margin' => $validated['profit_amount'] > 0 ? 
+                    round(($validated['profit_amount'] / $validated['cost_price']) * 100, 2) : 0,
+                'profit_amount_total' => $validated['profit_amount'] * $stockBoxes,
             ]);
 
             return redirect()

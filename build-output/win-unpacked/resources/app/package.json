@@ -1,0 +1,13 @@
+{
+  "$schema": "https://www.schemastore.org/package.json",
+  "name": "pharma-sync",
+  "version": "1.0.0",
+  "description": "Sistema de gestión de farmacia - Inventario, ventas y reportes",
+  "author": "Pharma-Sync Team",
+  "private": true,
+  "main": "electron/main.js",
+  "dependencies": {
+    "axios": "^1.11.0",
+    "laravel-vite-plugin": "^2.0.0"
+  }
+}

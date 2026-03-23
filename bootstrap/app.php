@@ -11,7 +11,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // Middleware para aplicación de escritorio - TEMPORALMENTE DESHABILITADO
+        // $middleware->web(append: [
+        //     \App\Http\Middleware\ElectronMiddleware::class,
+        // ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Manejar error 419 (CSRF Token Mismatch / Page Expired)

@@ -1,210 +1,327 @@
-const { app, BrowserWindow, protocol } = require('electron');
-const { spawn } = require('child_process');
+const { app, BrowserWindow, shell, dialog } = require('electron');
 const path = require('path');
-const http = require('http');
+const fs = require('fs');
+const { spawn } = require('child_process');
+const crypto = require('crypto');
 
-let phpServer = null;
-let mainWindow = null;
+// Variables globales
+let mainWindow;
+let laravelServer;
+let serverPort = 8080;
+let isQuitting = false;
 
-// Configuración
-const PHP_PORT = 8000;
-const APP_URL = `http://127.0.0.1:${PHP_PORT}`;
-const isDev = process.env.NODE_ENV === 'development' || process.argv.includes('--dev');
+// Configuración de logging
+const logPath = path.join(app.getPath('userData'), 'debug_log.txt');
 
-// Función para verificar si el servidor está listo
-function checkServerReady() {
-  return new Promise((resolve) => {
-    const maxAttempts = 30;
-    let attempts = 0;
-
-    const checkConnection = () => {
-      attempts++;
-      
-      const req = http.get(APP_URL, (res) => {
-        if (res.statusCode === 200 || res.statusCode === 302 || res.statusCode === 404) {
-          console.log('✅ Servidor Laravel está listo');
-          resolve(true);
-        } else if (attempts < maxAttempts) {
-          setTimeout(checkConnection, 500);
-        } else {
-          console.log('⚠️ Timeout esperando servidor, continuando...');
-          resolve(true);
-        }
-      });
-
-      req.on('error', () => {
-        if (attempts < maxAttempts) {
-          setTimeout(checkConnection, 500);
-        } else {
-          console.log('⚠️ No se pudo conectar al servidor, continuando...');
-          resolve(true);
-        }
-      });
-
-      req.setTimeout(1000);
-    };
-
-    checkConnection();
-  });
+function emergencyLog(level, message, error = null) {
+  const timestamp = new Date().toISOString();
+  const logEntry = `[${timestamp}] [${level}] ${message}${error ? ': ' + error.toString() : ''}\n`;
+  
+  try {
+    fs.appendFileSync(logPath, logEntry);
+  } catch (e) {
+    console.error('Error writing to log:', e);
+  }
+  
+  console.log(logEntry.trim());
 }
 
-// Función para iniciar el servidor Laravel
-function startLaravelServer() {
-  return new Promise((resolve, reject) => {
-    console.log('🚀 Iniciando servidor Laravel...');
+// Función para generar APP_KEY
+function generateAppKey() {
+  return 'base64:' + crypto.randomBytes(32).toString('base64');
+}
+
+// Función para asegurar que existe APP_KEY
+function ensureAppKey() {
+  try {
+    let workingDir;
     
-    phpServer = spawn('php', ['artisan', 'serve', `--port=${PHP_PORT}`, '--host=127.0.0.1'], {
-      cwd: path.join(__dirname, '..'),
-      shell: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        APP_ENV: 'production',
-        VITE_DEV_SERVER_URL: '', // Desactiva Vite dev server en producción
+    if (app.isPackaged) {
+      workingDir = path.join(process.resourcesPath, 'app.asar.unpacked');
+    } else {
+      workingDir = path.join(__dirname, '..');
+    }
+    
+    const envPath = path.join(workingDir, '.env');
+    const envExamplePath = path.join(workingDir, '.env.example');
+    
+    emergencyLog('INFO', 'Verificando APP_KEY...');
+    
+    // Si no existe .env, copiar desde .env.example
+    if (!fs.existsSync(envPath)) {
+      if (fs.existsSync(envExamplePath)) {
+        emergencyLog('INFO', 'Copiando .env.example a .env');
+        fs.copyFileSync(envExamplePath, envPath);
+      } else {
+        emergencyLog('WARN', '.env.example no encontrado, creando .env básico');
+        const basicEnv = `APP_NAME=Pharma-Sync
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=http://localhost:8000
+DB_CONNECTION=sqlite
+DB_DATABASE=database/database.sqlite
+`;
+        fs.writeFileSync(envPath, basicEnv);
       }
-    });
-
-    let serverReady = false;
-
-    phpServer.stdout.on('data', (data) => {
-      const output = data.toString();
-      console.log(`[Laravel] ${output.trim()}`);
-      if ((output.includes('started') || output.includes('listening')) && !serverReady) {
-        serverReady = true;
-        resolve();
+    }
+    
+    // Leer .env
+    let envContent = fs.readFileSync(envPath, 'utf8');
+    
+    // Verificar si APP_KEY está vacío o no existe
+    const appKeyRegex = /^APP_KEY=(.*)$/m;
+    const match = envContent.match(appKeyRegex);
+    
+    if (!match || !match[1] || match[1].trim() === '') {
+      emergencyLog('WARN', 'APP_KEY vacío o inexistente, generando nuevo...');
+      const newKey = generateAppKey();
+      
+      if (match) {
+        // Reemplazar línea existente
+        envContent = envContent.replace(appKeyRegex, `APP_KEY=${newKey}`);
+      } else {
+        // Agregar nueva línea
+        envContent += `\nAPP_KEY=${newKey}\n`;
       }
-    });
+      
+      fs.writeFileSync(envPath, envContent);
+      emergencyLog('INFO', `APP_KEY generado exitosamente: ${newKey.substring(0, 20)}...`);
+    } else {
+      emergencyLog('INFO', 'APP_KEY ya existe y es válido');
+    }
+    
+  } catch (error) {
+    emergencyLog('ERROR', 'Error verificando/generando APP_KEY', error);
+  }
+}
 
-    phpServer.stderr.on('data', (data) => {
-      console.error(`[Laravel Error] ${data.toString().trim()}`);
+// Función para encontrar puerto libre
+function findFreePort(startPort = 8000) {
+  return new Promise((resolve) => {
+    const net = require('net');
+    const server = net.createServer();
+    
+    server.listen(startPort, () => {
+      const port = server.address().port;
+      server.close(() => resolve(port));
     });
-
-    phpServer.on('error', (error) => {
-      console.error('❌ Error al iniciar Laravel:', error);
-      reject(error);
+    
+    server.on('error', () => {
+      resolve(findFreePort(startPort + 1));
     });
-
-    // Timeout de 15 segundos
-    setTimeout(() => {
-      if (!serverReady) {
-        console.log('⏱️ Timeout alcanzado, asumiendo que el servidor está listo');
-        resolve();
-      }
-    }, 15000);
   });
 }
 
-// Función para crear la ventana principal
-function createWindow() {
+// Función para iniciar servidor Laravel
+async function startLaravelServer() {
+  return new Promise(async (resolve, reject) => {
+    try {
+      let workingDir;
+      let phpPath;
+      
+      if (app.isPackaged) {
+        workingDir = path.join(process.resourcesPath, 'app.asar.unpacked');
+        phpPath = path.join(process.resourcesPath, 'php', 'php.exe');
+      } else {
+        workingDir = path.join(__dirname, '..');
+        phpPath = path.join(__dirname, '..', 'php', 'php.exe');
+      }
+      
+      emergencyLog('INFO', `Directorio de trabajo: ${workingDir}`);
+      emergencyLog('INFO', `Ruta PHP: ${phpPath}`);
+      
+      // Verificar que PHP existe
+      if (!fs.existsSync(phpPath)) {
+        throw new Error(`PHP no encontrado en: ${phpPath}`);
+      }
+      
+      // Encontrar puerto libre
+      serverPort = await findFreePort(8080);
+      emergencyLog('INFO', `Usando puerto: ${serverPort}`);
+      
+      // Iniciar servidor Laravel usando PHP built-in server
+      const publicPath = path.join(workingDir, 'public');
+      const args = ['-S', `127.0.0.1:${serverPort}`, '-t', publicPath, path.join(publicPath, 'index.php')];
+      
+      emergencyLog('INFO', `Ejecutando: ${phpPath} ${args.join(' ')}`);
+      
+      laravelServer = spawn(phpPath, args, {
+        cwd: workingDir,
+        stdio: ['pipe', 'pipe', 'pipe']
+      });
+      
+      laravelServer.stdout.on('data', (data) => {
+        const output = data.toString();
+        emergencyLog('LARAVEL', output.trim());
+        
+        if (output.includes('started') || output.includes('Development Server')) {
+          emergencyLog('INFO', 'Servidor Laravel iniciado exitosamente');
+          resolve();
+        }
+      });
+      
+      laravelServer.stderr.on('data', (data) => {
+        emergencyLog('LARAVEL-ERROR', data.toString().trim());
+      });
+      
+      laravelServer.on('error', (error) => {
+        emergencyLog('ERROR', 'Error iniciando servidor Laravel', error);
+        reject(error);
+      });
+      
+      laravelServer.on('close', (code) => {
+        emergencyLog('INFO', `Servidor Laravel cerrado con código: ${code}`);
+      });
+      
+      // Timeout de 10 segundos
+      setTimeout(() => {
+        emergencyLog('INFO', 'Asumiendo que el servidor está listo (timeout)');
+        resolve();
+      }, 10000);
+      
+    } catch (error) {
+      emergencyLog('ERROR', 'Error en startLaravelServer', error);
+      reject(error);
+    }
+  });
+}
+
+// Función para crear ventana principal
+function createMainWindow() {
+  emergencyLog('INFO', 'Creando ventana principal...');
+  
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
-    minWidth: 1000,
-    minHeight: 600,
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    minWidth: 1200,
+    minHeight: 800,
     webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js'),
-      webSecurity: true,
+      nodeIntegration: true,
+      contextIsolation: false,
+      enableRemoteModule: true,
+      webSecurity: false,
+      preload: path.join(__dirname, 'preload.js')
     },
-    autoHideMenuBar: false,
-    title: 'Pharma-Sync - Sistema de Gestión de Farmacia',
-    backgroundColor: '#F8F9FC'
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    show: false,
+    titleBarStyle: 'default'
   });
-
-  // ✅ CONFIGURAR CSP PARA PERMITIR ESTILOS
+  
+  // Configurar CSP para permitir estilos inline
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
         'Content-Security-Policy': [
-          "default-src 'self' http://127.0.0.1:* http://localhost:*; " +
-          "style-src 'self' 'unsafe-inline' http://127.0.0.1:* http://localhost:*; " +
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval' http://127.0.0.1:* http://localhost:*; " +
-          "img-src 'self' data: http://127.0.0.1:* http://localhost:*; " +
-          "font-src 'self' data: http://127.0.0.1:* http://localhost:*; " +
-          "connect-src 'self' http://127.0.0.1:* http://localhost:*;"
+          "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; " +
+          "style-src 'self' 'unsafe-inline'; " +
+          "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
+          "img-src 'self' data: blob:; " +
+          "font-src 'self' data:;"
         ]
       }
     });
   });
-
-  // Cargar la aplicación Laravel
-  console.log(`📱 Cargando aplicación desde: ${APP_URL}`);
-  mainWindow.loadURL(APP_URL);
-
-  // Abrir DevTools en desarrollo
-  if (isDev) {
-    mainWindow.webContents.openDevTools();
-  }
-
-  // Manejar errores de carga
-  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
-    console.error('❌ Error al cargar:', errorCode, errorDescription);
+  
+  // Cargar aplicación
+  const appUrl = `http://127.0.0.1:${serverPort}`;
+  emergencyLog('INFO', `Cargando aplicación desde: ${appUrl}`);
+  
+  mainWindow.loadURL(appUrl);
+  
+  // Mostrar ventana cuando esté lista
+  mainWindow.once('ready-to-show', () => {
+    emergencyLog('INFO', 'Ventana lista, mostrando...');
+    mainWindow.show();
     
-    // Reintentar después de 2 segundos
-    setTimeout(() => {
-      console.log('🔄 Reintentando cargar...');
-      mainWindow.loadURL(APP_URL);
-    }, 2000);
+    // Aplicar zoom del 70% para mejor visualización
+    mainWindow.webContents.setZoomFactor(0.7);
   });
-
-  // Confirmar cuando la página se carga
-  mainWindow.webContents.on('did-finish-load', () => {
-    console.log('✅ Aplicación cargada correctamente');
+  
+  // Manejar enlaces externos
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
   });
-
+  
+  // Eventos de ventana
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+  
+  mainWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
 }
 
-// Cuando la aplicación está lista
-app.whenReady().then(async () => {
+// Función principal de inicialización
+async function initializeApp() {
   try {
-    console.log('🎯 Pharma-Sync iniciando...');
+    emergencyLog('INFO', '=== INICIANDO PHARMA-SYNC ===');
     
-    // Iniciar servidor Laravel
+    // Paso 0: Verificar/Generar APP_KEY
+    emergencyLog('INFO', 'PASO 0: Verificando APP_KEY...');
+    ensureAppKey();
+    
+    // Paso 1: Iniciar servidor Laravel
+    emergencyLog('INFO', 'PASO 1: Iniciando servidor Laravel...');
     await startLaravelServer();
     
-    // Esperar a que el servidor esté listo
-    await checkServerReady();
+    // Paso 2: Crear ventana principal
+    emergencyLog('INFO', 'PASO 2: Creando ventana principal...');
+    createMainWindow();
     
-    // Crear ventana
-    createWindow();
+    emergencyLog('INFO', '=== PHARMA-SYNC INICIADO EXITOSAMENTE ===');
     
-    console.log('✅ Pharma-Sync iniciado correctamente');
   } catch (error) {
-    console.error('❌ Error al iniciar la aplicación:', error);
+    emergencyLog('ERROR', 'Error en inicialización', error);
+    
+    dialog.showErrorBox(
+      'Error de Inicialización',
+      `No se pudo iniciar Pharma-Sync:\n\n${error.message}\n\nRevisa el log en: ${logPath}`
+    );
+    
+    app.quit();
+  }
+}
+
+// Eventos de aplicación
+app.whenReady().then(() => {
+  initializeApp();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    isQuitting = true;
     app.quit();
   }
 });
 
-// Cerrar cuando todas las ventanas están cerradas
-app.on('window-all-closed', () => {
-  if (phpServer) {
-    console.log('🛑 Deteniendo servidor Laravel...');
-    phpServer.kill();
-  }
-  app.quit();
-});
-
-// Activar en macOS
 app.on('activate', () => {
-  if (mainWindow === null) {
-    createWindow();
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createMainWindow();
+  } else if (mainWindow) {
+    mainWindow.show();
   }
 });
 
-// Limpieza al cerrar
 app.on('before-quit', () => {
-  if (phpServer) {
-    phpServer.kill();
+  isQuitting = true;
+  
+  if (laravelServer) {
+    emergencyLog('INFO', 'Cerrando servidor Laravel...');
+    laravelServer.kill();
   }
 });
 
 // Manejar errores no capturados
 process.on('uncaughtException', (error) => {
-  console.error('❌ Error no capturado:', error);
+  emergencyLog('ERROR', 'Excepción no capturada', error);
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  emergencyLog('ERROR', 'Promesa rechazada no manejada', reason);
 });

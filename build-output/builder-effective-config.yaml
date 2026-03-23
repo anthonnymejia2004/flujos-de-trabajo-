@@ -1,0 +1,41 @@
+directories:
+  output: build-output
+  buildResources: electron/assets
+appId: com.pharmasync.app
+productName: Pharma-Sync
+files:
+  - filter:
+      - electron/**/*
+      - public/**/*
+      - app/**/*
+      - bootstrap/**/*
+      - config/**/*
+      - database/**/*
+      - resources/**/*
+      - routes/**/*
+      - storage/**/*
+      - vendor/**/*
+      - php/**/*
+      - artisan
+      - composer.json
+      - composer.lock
+      - .env.example
+asarUnpack:
+  - vendor/**/*
+  - database/**/*
+  - storage/**/*
+  - bootstrap/cache/**/*
+  - php/**/*
+  - artisan
+win:
+  target:
+    target: portable
+    arch:
+      - x64
+  icon: electron/assets/icon.png
+portable:
+  artifactName: Pharma-Sync-Portable.exe
+compression: store
+removePackageScripts: true
+asar: false
+electronVersion: 40.4.1

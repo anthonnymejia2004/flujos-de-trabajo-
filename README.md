@@ -75,22 +75,14 @@ Pharma-Sync es un sistema completo de gestión para farmacias que incluye:
 
 ## 📦 Instalación
 
-### ⚡ Para Usuarios Finales
+### ⚡ Para Usuarios Finales (Windows)
 
-**Windows:**
-1. Descargar `Pharma-Sync-Setup.exe`
-2. Ejecutar instalador
-3. ¡Listo!
+1. Descargar `Pharma-Sync-Portable.exe` desde [Releases](https://github.com/tu-usuario/pharma-sync/releases)
+2. Ejecutar el instalador
+3. Seguir las instrucciones en pantalla
+4. ¡Listo! La aplicación se abrirá automáticamente
 
-**macOS:**
-1. Descargar `Pharma-Sync.dmg`
-2. Ejecutar instalador
-3. ¡Listo!
-
-**Linux:**
-1. Descargar `pharma-sync.AppImage`
-2. Ejecutar archivo
-3. ¡Listo!
+**Nota**: No requiere PHP, Composer ni ninguna dependencia externa. Todo está incluido.
 
 ### 🛠️ Para Desarrolladores
 
@@ -98,6 +90,7 @@ Pharma-Sync es un sistema completo de gestión para farmacias que incluye:
 - PHP 8.2+
 - Composer
 - Node.js 18+
+- npm o yarn
 
 **Instalación:**
 
@@ -106,31 +99,83 @@ Pharma-Sync es un sistema completo de gestión para farmacias que incluye:
 git clone https://github.com/tu-usuario/pharma-sync.git
 cd pharma-sync
 
-# Instalar dependencias
+# Instalar dependencias PHP
 composer install
+
+# Instalar dependencias Node
 npm install
 
-# Configurar
+# Configurar entorno
 cp .env.example .env
 php artisan key:generate
 
-# Ejecutar migraciones
+# Crear base de datos
+touch database/database.sqlite
+
+# Ejecutar migraciones y seeders
 php artisan migrate --seed
 
-# Iniciar en desarrollo
+# Iniciar servidor de desarrollo
+php artisan serve
+# En otra terminal:
 npm run dev
 ```
 
 ### 📦 Compilar para Distribución
 
+**Antes de compilar, ejecuta el checklist:**
+
 ```bash
-npm run build
+# Verificar que todo está listo
+verificar-build.bat
 ```
 
-Esto genera instaladores en la carpeta `builds/`:
-- `Pharma-Sync-Setup.exe` (Windows)
-- `Pharma-Sync.dmg` (macOS)
-- `pharma-sync.AppImage` (Linux)
+**Build completo automatizado:**
+
+```bash
+# Ejecuta todas las verificaciones y compila
+build-completo.bat
+```
+
+**Build manual:**
+
+```bash
+# 1. Limpiar builds anteriores
+rmdir /s /q build-output
+rmdir /s /q dist-electron
+
+# 2. Actualizar dependencias
+composer install --no-dev --optimize-autoloader
+npm install
+
+# 3. Compilar assets
+npm run build
+
+# 4. Compilar aplicación Electron
+npm run electron:build
+```
+
+El instalador se generará en: `build-output/Pharma-Sync-Portable.exe`
+
+**Checklist pre-build:**
+- ✅ `php/php.exe` existe y funciona
+- ✅ `php/php.ini` tiene extensiones activadas (pdo_sqlite, sqlite3)
+- ✅ `.env.example` existe en la raíz
+- ✅ `vendor/` actualizado con `composer install --no-dev`
+- ✅ `database/database.sqlite` existe
+- ✅ `electron/main.js` tiene función `ensureAppKey()`
+- ✅ `package.json` incluye `.env.example` en build
+
+**Debugging en PC de usuario:**
+
+Si la aplicación muestra error 500 en otra PC, revisar el log:
+```
+C:\Users\[USUARIO]\AppData\Roaming\Pharma-Sync\debug_log.txt
+```
+
+Este log muestra exactamente en qué paso falló el arranque.
+
+Ver [CHECKLIST_BUILD_COMPLETO.md](CHECKLIST_BUILD_COMPLETO.md) para más detalles.
 
 ## 📖 Uso
 

@@ -28,6 +28,12 @@ Route::get('/csrf-token', function() {
     return response()->json(['token' => csrf_token()]);
 });
 
+// Rutas básicas para Electron - TEMPORALMENTE DESHABILITADAS
+// Route::prefix('electron')->group(function () {
+//     Route::get('/csrf-token', [App\Http\Controllers\ElectronController::class, 'getCsrfToken']);
+//     Route::get('/status', [App\Http\Controllers\ElectronController::class, 'getStatus']);
+// });
+
 // Rutas de API para Aplicación de Escritorio
 Route::prefix('api/desktop')->group(function () {
     Route::get('/info', [DesktopController::class, 'getAppInfo']);

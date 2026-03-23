@@ -462,7 +462,7 @@
             });
         }, 5000);
         
-        // Auto-refresh CSRF token cada 5 minutos para evitar expiración
+        // Auto-refresh CSRF token cada 10 minutos para evitar expiración
         function refreshCsrfToken() {
             fetch('/csrf-token', {
                 method: 'GET',
@@ -491,8 +491,8 @@
             });
         }
         
-        // Actualizar token cada 5 minutos
-        setInterval(refreshCsrfToken, 5 * 60 * 1000);
+        // Actualizar token cada 10 minutos
+        setInterval(refreshCsrfToken, 10 * 60 * 1000);
         
         // Actualizar token antes de enviar el formulario
         document.querySelector('form').addEventListener('submit', function(e) {

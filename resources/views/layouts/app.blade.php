@@ -177,7 +177,7 @@
         <div id="main-content" class="flex-1 flex flex-col">
             <!-- CONTENIDO PRINCIPAL -->
             <main class="flex-1 overflow-y-auto">
-                <div class="p-4 lg:p-8">
+                <div class="max-w-5xl mx-auto px-4 py-4 lg:py-8">
                     <!-- Mensajes Flash -->
                     @if(session('success'))
                         <div class="mb-6 bg-green-50 dark:bg-green-900/20 border-2 border-green-200 dark:border-green-500/30 rounded-xl p-4 flex items-start gap-3 fade-in">
