@@ -31,67 +31,116 @@ function generateAppKey() {
   return 'base64:' + crypto.randomBytes(32).toString('base64');
 }
 
-// Función para asegurar que existe APP_KEY
-function ensureAppKey() {
+// Funciones para manejar rutas de usuario (AppData)
+let userEnvPath;
+let userStorageDir;
+let userDbPath;
+let userRouterPath;
+
+// Función para asegurar el entorno en userData (AppKey, DB, Storage)
+function prepareUserDataEnvironment() {
   try {
+    const userDataPath = app.getPath('userData');
     let workingDir;
     
     if (app.isPackaged) {
-      workingDir = path.join(process.resourcesPath, 'app.asar.unpacked');
+      if (fs.existsSync(path.join(process.resourcesPath, 'app.asar.unpacked'))) {
+        workingDir = path.join(process.resourcesPath, 'app.asar.unpacked');
+      } else if (fs.existsSync(path.join(process.resourcesPath, 'app'))) {
+        workingDir = path.join(process.resourcesPath, 'app');
+      } else {
+        workingDir = path.join(process.resourcesPath);
+      }
     } else {
       workingDir = path.join(__dirname, '..');
     }
     
-    const envPath = path.join(workingDir, '.env');
-    const envExamplePath = path.join(workingDir, '.env.example');
+    emergencyLog('INFO', 'Preparando entorno de usuario en ' + userDataPath);
     
-    emergencyLog('INFO', 'Verificando APP_KEY...');
+    userEnvPath = path.join(userDataPath, '.env');
+    userStorageDir = path.join(userDataPath, 'storage');
+    userBootstrapDir = path.join(userDataPath, 'bootstrap');
+    const dbDir = path.join(userDataPath, 'database');
+    userDbPath = path.join(dbDir, 'database.sqlite');
+    userRouterPath = path.join(userDataPath, 'server.php');
     
-    // Si no existe .env, copiar desde .env.example
-    if (!fs.existsSync(envPath)) {
-      if (fs.existsSync(envExamplePath)) {
-        emergencyLog('INFO', 'Copiando .env.example a .env');
-        fs.copyFileSync(envExamplePath, envPath);
+    // 1. Crear directorios de Storage
+    const dirsToCreate = [
+      'app/public',
+      'framework/cache/data',
+      'framework/sessions',
+      'framework/testing',
+      'framework/views',
+      'logs'
+    ];
+    for (const dir of dirsToCreate) {
+      const fullPath = path.join(userStorageDir, dir);
+      if (!fs.existsSync(fullPath)) fs.mkdirSync(fullPath, { recursive: true });
+    }
+    
+    // 1.5 Crear directorio bootstrap/cache
+    const cachePath = path.join(userBootstrapDir, 'cache');
+    if (!fs.existsSync(cachePath)) fs.mkdirSync(cachePath, { recursive: true });
+    
+    // 2. Base de datos
+    if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
+    if (!fs.existsSync(userDbPath)) {
+      const originalDb = path.join(workingDir, 'database', 'database.sqlite');
+      if (fs.existsSync(originalDb)) {
+        fs.copyFileSync(originalDb, userDbPath);
+        emergencyLog('INFO', 'Base de datos original copiada a userData');
       } else {
-        emergencyLog('WARN', '.env.example no encontrado, creando .env básico');
-        const basicEnv = `APP_NAME=Pharma-Sync
-APP_ENV=production
-APP_DEBUG=false
-APP_URL=http://localhost:8000
-DB_CONNECTION=sqlite
-DB_DATABASE=database/database.sqlite
-`;
-        fs.writeFileSync(envPath, basicEnv);
+        fs.writeFileSync(userDbPath, '');
       }
     }
     
-    // Leer .env
-    let envContent = fs.readFileSync(envPath, 'utf8');
+    // 3. Archivo .env
+    const envExamplePath = path.join(workingDir, '.env.example');
+    if (!fs.existsSync(userEnvPath)) {
+      if (fs.existsSync(envExamplePath)) {
+        fs.copyFileSync(envExamplePath, userEnvPath);
+      } else {
+        fs.writeFileSync(userEnvPath, `APP_NAME=Pharma-Sync\nAPP_ENV=production\nAPP_DEBUG=false\nAPP_URL=http://localhost:8000\nDB_CONNECTION=sqlite\n`);
+      }
+    }
     
-    // Verificar si APP_KEY está vacío o no existe
+    // Leer y asegurar APP_KEY y DB_DATABASE en el .env de userData
+    let envContent = fs.readFileSync(userEnvPath, 'utf8');
     const appKeyRegex = /^APP_KEY=(.*)$/m;
     const match = envContent.match(appKeyRegex);
     
     if (!match || !match[1] || match[1].trim() === '') {
-      emergencyLog('WARN', 'APP_KEY vacío o inexistente, generando nuevo...');
+      emergencyLog('WARN', 'APP_KEY vacío, generando...');
       const newKey = generateAppKey();
-      
-      if (match) {
-        // Reemplazar línea existente
-        envContent = envContent.replace(appKeyRegex, `APP_KEY=${newKey}`);
-      } else {
-        // Agregar nueva línea
-        envContent += `\nAPP_KEY=${newKey}\n`;
-      }
-      
-      fs.writeFileSync(envPath, envContent);
-      emergencyLog('INFO', `APP_KEY generado exitosamente: ${newKey.substring(0, 20)}...`);
-    } else {
-      emergencyLog('INFO', 'APP_KEY ya existe y es válido');
+      if (match) envContent = envContent.replace(appKeyRegex, `APP_KEY=${newKey}`);
+      else envContent += `\nAPP_KEY=${newKey}\n`;
     }
     
+    const normalizedDbPath = userDbPath.replace(/\\/g, '/');
+    if (envContent.match(/^DB_DATABASE=(.*)$/m)) {
+      envContent = envContent.replace(/^DB_DATABASE=(.*)$/m, `DB_DATABASE=${normalizedDbPath}`);
+    } else {
+      envContent += `\nDB_DATABASE=${normalizedDbPath}\n`;
+    }
+    
+    fs.writeFileSync(userEnvPath, envContent);
+    emergencyLog('INFO', 'Entorno de usuario preparado correctamente');
+    
+    // 4. Server router
+    const publicPath = path.join(workingDir, 'public');
+    const routerContent = `<?php
+$uri = urldecode(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
+if ($uri !== '/' && file_exists('${publicPath.replace(/\\/g, '/')}'.$uri)) {
+    return false;
+}
+require_once '${publicPath.replace(/\\/g, '/')}/index.php';
+`;
+    // Siempre regenerar server.php para que refleje el publicPath correcto 
+    // (Útil si alternan entre Dev y Prod instalada)
+    fs.writeFileSync(userRouterPath, routerContent);
+    
   } catch (error) {
-    emergencyLog('ERROR', 'Error verificando/generando APP_KEY', error);
+    emergencyLog('ERROR', 'Error preparando entorno de usuario', error);
   }
 }
 
@@ -120,67 +169,61 @@ async function startLaravelServer() {
       let phpPath;
       
       if (app.isPackaged) {
-        workingDir = path.join(process.resourcesPath, 'app.asar.unpacked');
-        phpPath = path.join(process.resourcesPath, 'php', 'php.exe');
+        if (fs.existsSync(path.join(process.resourcesPath, 'app.asar.unpacked'))) {
+          workingDir = path.join(process.resourcesPath, 'app.asar.unpacked');
+          phpPath = path.join(process.resourcesPath, 'app.asar.unpacked', 'php', 'php.exe');
+          if (!fs.existsSync(phpPath)) phpPath = path.join(process.resourcesPath, 'php', 'php.exe');
+        } else if (fs.existsSync(path.join(process.resourcesPath, 'app'))) {
+          workingDir = path.join(process.resourcesPath, 'app');
+          phpPath = path.join(process.resourcesPath, 'app', 'php', 'php.exe');
+        } else {
+          workingDir = path.join(process.resourcesPath);
+          phpPath = path.join(process.resourcesPath, 'php', 'php.exe');
+        }
       } else {
         workingDir = path.join(__dirname, '..');
         phpPath = path.join(__dirname, '..', 'php', 'php.exe');
       }
       
-      emergencyLog('INFO', `Directorio de trabajo: ${workingDir}`);
-      emergencyLog('INFO', `Ruta PHP: ${phpPath}`);
+      emergencyLog('INFO', `Directorio de trabajo Base: ${workingDir}`);
       
-      // Verificar que PHP existe
-      if (!fs.existsSync(phpPath)) {
-        throw new Error(`PHP no encontrado en: ${phpPath}`);
-      }
+      if (!fs.existsSync(phpPath)) throw new Error(`PHP no encontrado en: ${phpPath}`);
       
-      // Encontrar puerto libre
       serverPort = await findFreePort(8080);
-      emergencyLog('INFO', `Usando puerto: ${serverPort}`);
+      emergencyLog('INFO', `Usando puerto Laravel: ${serverPort}`);
       
-      // Iniciar servidor Laravel usando PHP built-in server
       const publicPath = path.join(workingDir, 'public');
-      const args = ['-S', `127.0.0.1:${serverPort}`, '-t', publicPath, path.join(publicPath, 'index.php')];
+      const args = ['-S', `127.0.0.1:${serverPort}`, '-t', publicPath, userRouterPath];
       
-      emergencyLog('INFO', `Ejecutando: ${phpPath} ${args.join(' ')}`);
+      emergencyLog('INFO', `Lanzando Laravel PHP`);
       
       laravelServer = spawn(phpPath, args, {
-        cwd: workingDir,
+        cwd: app.getPath('userData'), // Working dir is set to userData inside PHP Process
+        env: {
+          ...process.env,
+          APP_ENV_PATH: userEnvPath,
+          APP_STORAGE_PATH: userStorageDir,
+          APP_BOOTSTRAP_PATH: userBootstrapDir,
+          DB_DATABASE: userDbPath.replace(/\\/g, '/')
+        },
         stdio: ['pipe', 'pipe', 'pipe']
       });
       
       laravelServer.stdout.on('data', (data) => {
         const output = data.toString();
         emergencyLog('LARAVEL', output.trim());
-        
-        if (output.includes('started') || output.includes('Development Server')) {
-          emergencyLog('INFO', 'Servidor Laravel iniciado exitosamente');
-          resolve();
-        }
+        if (output.includes('started') || output.includes('Development Server')) resolve();
       });
       
       laravelServer.stderr.on('data', (data) => {
         emergencyLog('LARAVEL-ERROR', data.toString().trim());
       });
       
-      laravelServer.on('error', (error) => {
-        emergencyLog('ERROR', 'Error iniciando servidor Laravel', error);
-        reject(error);
-      });
+      laravelServer.on('error', (error) => reject(error));
       
-      laravelServer.on('close', (code) => {
-        emergencyLog('INFO', `Servidor Laravel cerrado con código: ${code}`);
-      });
-      
-      // Timeout de 10 segundos
-      setTimeout(() => {
-        emergencyLog('INFO', 'Asumiendo que el servidor está listo (timeout)');
-        resolve();
-      }, 10000);
+      setTimeout(() => resolve(), 10000);
       
     } catch (error) {
-      emergencyLog('ERROR', 'Error en startLaravelServer', error);
       reject(error);
     }
   });
@@ -207,20 +250,10 @@ function createMainWindow() {
     titleBarStyle: 'default'
   });
   
-  // Configurar CSP para permitir estilos inline
-  mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; " +
-          "style-src 'self' 'unsafe-inline'; " +
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval'; " +
-          "img-src 'self' data: blob:; " +
-          "font-src 'self' data:;"
-        ]
-      }
-    });
+  // Configurar CSP CSP ELIMINADO para usar webSecurity: false de forma nativa
+  
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+      emergencyLog('BROWSER', `${level}: ${message} (${sourceId}:${line})`);
   });
   
   // Cargar aplicación
@@ -262,9 +295,9 @@ async function initializeApp() {
   try {
     emergencyLog('INFO', '=== INICIANDO PHARMA-SYNC ===');
     
-    // Paso 0: Verificar/Generar APP_KEY
-    emergencyLog('INFO', 'PASO 0: Verificando APP_KEY...');
-    ensureAppKey();
+    // Paso 0: Preparar entorno de usuario (Database, Storage, Env)
+    emergencyLog('INFO', 'PASO 0: Preparando entorno de usuario...');
+    prepareUserDataEnvironment();
     
     // Paso 1: Iniciar servidor Laravel
     emergencyLog('INFO', 'PASO 1: Iniciando servidor Laravel...');

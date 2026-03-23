@@ -499,6 +499,14 @@
             e.preventDefault();
             const form = this;
             
+            // Mostrar indicador de carga y deshabilitar botón para evitar clics múltiples
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fas fa-circle-notch fa-spin mr-2"></i>Iniciando Sesión...';
+                submitBtn.classList.add('opacity-75', 'cursor-not-allowed');
+            }
+            
             // Obtener token fresco antes de enviar
             fetch('/csrf-token', {
                 method: 'GET',
