@@ -491,5 +491,14 @@
     document.addEventListener('DOMContentLoaded', function() {
         document.getElementById('barcode-input').focus();
     });
+
+    // Auto-foco: si el input pierde el foco y el modal está cerrado,
+    // vuelve el foco automáticamente para que la pistola siempre pueda escanear.
+    document.getElementById('barcode-input').addEventListener('blur', function() {
+        const modal = document.getElementById('quantity-modal');
+        if (modal.classList.contains('hidden')) {
+            setTimeout(() => this.focus(), 100);
+        }
+    });
 </script>
 @endsection
