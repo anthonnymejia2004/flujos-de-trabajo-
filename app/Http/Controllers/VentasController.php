@@ -12,7 +12,7 @@ class VentasController extends Controller
 {
     public function index()
     {
-        $products = Product::where('stock_boxes', '>', 0)->get();
+        $products = Product::where('total_units', '>', 0)->get();
         return view('ventas.index', compact('products'));
     }
 
@@ -31,8 +31,15 @@ class VentasController extends Controller
         }
 
         $product = Product::where('barcode', $barcode)
-            ->where('stock_boxes', '>', 0)
+            ->where('total_units', '>', 0)
             ->first();
+
+        // Fallback: si no encuentra por código de barras, buscar coincidencia por nombre
+        if (!$product) {
+            $product = Product::where('name', 'like', "%{$barcode}%")
+                ->where('total_units', '>', 0)
+                ->first();
+        }
 
         if (!$product) {
             return response()->json([
@@ -71,27 +78,28 @@ class VentasController extends Controller
             foreach ($request->items as $item) {
                 $product = Product::findOrFail($item['id']);
 
-                // Calcular cuántas cajas se necesitan
-                $boxesNeeded = 0;
-                if ($item['type'] === 'box') {
-                    $boxesNeeded = $item['quantity'];
-                } else {
-                    // Si es por unidad, calcular cuántas cajas se necesitan
-                    $boxesNeeded = ceil($item['totalUnits'] / $product->units_per_box);
-                }
-
-                // Verificar stock disponible
-                if ($product->stock_boxes < $boxesNeeded) {
+                // Verificar stock disponible en base al total de unidades
+                if ($product->total_units < $item['totalUnits']) {
                     DB::rollBack();
+                    $availableStr = $product->stock_boxes . " cajas y " . $product->stock_loose . " unidades";
                     return response()->json([
                         'success' => false,
-                        'message' => "Stock insuficiente para {$product->name}. Disponible: {$product->stock_boxes} cajas"
+                        'message' => "Stock insuficiente para {$product->name}. Disponible: {$availableStr}"
                     ]);
                 }
 
-                // Actualizar stock
-                $product->stock_boxes -= $boxesNeeded;
-                $product->stock_units = $product->stock_boxes * $product->units_per_box;
+                // Actualizar stock total y recalcular cajas y sueltos
+                $product->total_units -= $item['totalUnits'];
+                
+                if ($product->units_per_box > 0) {
+                    $product->stock_boxes = floor($product->total_units / $product->units_per_box);
+                    $product->stock_loose = $product->total_units % $product->units_per_box;
+                } else {
+                    $product->stock_boxes = 0;
+                    $product->stock_loose = $product->total_units;
+                }
+                
+                $product->stock_units = $product->total_units;
                 $product->save();
 
                 $saleTotal += $item['subtotal'];

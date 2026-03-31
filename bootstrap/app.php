@@ -4,7 +4,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 
-return Application::configure(basePath: dirname(__DIR__))
+$app = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
@@ -31,3 +31,18 @@ return Application::configure(basePath: dirname(__DIR__))
                 ->withInput($request->except('password', '_token'));
         });
     })->create();
+
+$storagePath = $_SERVER['APP_STORAGE_PATH'] ?? $_ENV['APP_STORAGE_PATH'] ?? getenv('APP_STORAGE_PATH');
+if ($storagePath) {
+    $app->useStoragePath($storagePath);
+}
+$envPath = $_SERVER['APP_ENV_PATH'] ?? $_ENV['APP_ENV_PATH'] ?? getenv('APP_ENV_PATH');
+if ($envPath) {
+    $app->useEnvironmentPath(dirname($envPath));
+}
+$bootstrapPath = $_SERVER['APP_BOOTSTRAP_PATH'] ?? $_ENV['APP_BOOTSTRAP_PATH'] ?? getenv('APP_BOOTSTRAP_PATH');
+if ($bootstrapPath) {
+    $app->useBootstrapPath($bootstrapPath);
+}
+
+return $app;

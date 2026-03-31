@@ -40,27 +40,26 @@ class InventarioController extends Controller
     public function store(Request $request)
     {
         try {
-            // Validar datos con los nuevos campos
+            // Validar datos — los nombres coinciden con los campos del formulario
             $validated = $request->validate([
-                'barcode' => 'nullable|string|max:100|unique:products',
-                'name' => 'required|string|max:255',
-                'laboratory' => 'nullable|string|max:255',
-                'stock_boxes' => 'required|integer|min:0',
-                'units_per_box' => 'required|integer|min:1',
-                'stock_loose' => 'nullable|integer|min:0',
-                'total_stock' => 'nullable|integer|min:0',
-                'cost_price' => 'required|numeric|min:0',
-                'iva_percentage' => 'required|numeric|min:0|max:100',
-                'profit_amount' => 'required|numeric|min:0',
-                'sale_price_box' => 'required|numeric|min:0',
-                'sale_price_unit' => 'required|numeric|min:0',
-                'expiration_date' => 'required|date',
+                'barcode'              => 'nullable|string|max:100|unique:products',
+                'name'                 => 'required|string|max:255',
+                'laboratory'           => 'nullable|string|max:255',
+                'stock_boxes'          => 'required|integer|min:0',
+                'units_per_box'        => 'required|integer|min:1',
+                'loose_stock'          => 'nullable|integer|min:0',
+                'cost_price'           => 'required|numeric|min:0',
+                'precio_venta'         => 'required|numeric|min:0',
+                'precio_venta_unitario'=> 'nullable|numeric|min:0',
+                'iva'                  => 'nullable|numeric|min:0|max:100',
+                'profit_margin'        => 'nullable|numeric|min:0',
+                'expiration_date'      => 'required|date',
             ]);
 
             // Calcular totales de inventario
-            $stockBoxes = $validated['stock_boxes'];
+            $stockBoxes  = $validated['stock_boxes'];
             $unitsPerBox = $validated['units_per_box'];
-            $stockLoose = $validated['stock_loose'] ?? 0;
+            $stockLoose  = $validated['loose_stock'] ?? 0;
 
             // Total de unidades: (Cajas × Unidades Por Caja) + Stock Suelto
             $totalUnits = ($stockBoxes * $unitsPerBox) + $stockLoose;
@@ -71,34 +70,40 @@ class InventarioController extends Controller
             // Generar presentación automática
             $presentation = Product::generatePresentation(
                 $validated['name'],
-                'Caja', // Tipo de paquete por defecto
+                'Caja',
                 $unitsPerBox
             );
 
-            // Crear producto con los nuevos campos
+            // Calcular valores derivados
+            $precioVenta   = $validated['precio_venta'];
+            $costPrice     = $validated['cost_price'];
+            $ivaPercentage = $validated['iva'] ?? \App\Models\UserSetting::get('iva_global', 0);
+            $precioUnitario = $validated['precio_venta_unitario'] ?? ($unitsPerBox > 0 ? round($precioVenta / $unitsPerBox, 4) : 0);
+            $profitAmount  = round($precioVenta - $costPrice, 2);
+
+            // Crear producto
             $product = Product::create([
-                'barcode' => $barcode,
-                'name' => $validated['name'],
-                'laboratory' => $validated['laboratory'],
-                'package_type' => 'Caja',
-                'presentation' => $presentation,
-                'expiration_date' => $validated['expiration_date'],
-                'stock_boxes' => $stockBoxes,
-                'units_per_box' => $unitsPerBox,
-                'stock_loose' => $stockLoose,
-                'stock_units' => $totalUnits,
-                'total_units' => $totalUnits,
-                'cost_price' => $validated['cost_price'],
-                'iva_percentage' => $validated['iva_percentage'],
-                'profit_amount' => $validated['profit_amount'],
-                'sale_price_box' => $validated['sale_price_box'],
-                'sale_price_unit' => $validated['sale_price_unit'],
-                // Campos calculados para compatibilidad
-                'precio_venta' => $validated['sale_price_box'],
-                'precio_venta_unitario' => $validated['sale_price_unit'],
-                'profit_margin' => $validated['profit_amount'] > 0 ? 
-                    round(($validated['profit_amount'] / $validated['cost_price']) * 100, 2) : 0,
-                'profit_amount_total' => $validated['profit_amount'] * $stockBoxes,
+                'barcode'               => $barcode,
+                'name'                  => $validated['name'],
+                'laboratory'            => $validated['laboratory'],
+                'package_type'          => 'Caja',
+                'presentation'          => $presentation,
+                'expiration_date'       => $validated['expiration_date'],
+                'stock_boxes'           => $stockBoxes,
+                'units_per_box'         => $unitsPerBox,
+                'stock_loose'           => $stockLoose,
+                'stock_units'           => $totalUnits,
+                'total_units'           => $totalUnits,
+                'cost_price'            => $costPrice,
+                'iva_percentage'        => $ivaPercentage,
+                'profit_amount'         => $profitAmount,
+                'sale_price_box'        => $precioVenta,
+                'sale_price_unit'       => $precioUnitario,
+                // Campos de compatibilidad
+                'precio_venta'          => $precioVenta,
+                'precio_venta_unitario' => $precioUnitario,
+                'profit_margin'         => $costPrice > 0 ? round(($profitAmount / $costPrice) * 100, 2) : 0,
+                'profit_amount_total'   => $profitAmount * $stockBoxes,
             ]);
 
             return redirect()
@@ -112,17 +117,18 @@ class InventarioController extends Controller
         }
     }
 
-    public function edit(Product $product)
+    public function edit(Product $inventario)
     {
-        return view('inventario.edit', compact('product'));
+        return view('inventario.edit', ['product' => $inventario]);
     }
 
-    public function update(Request $request, Product $product)
+    public function update(Request $request, Product $inventario)
     {
         try {
             $validated = $request->validate([
+                'barcode' => 'nullable|string|max:100|unique:products,barcode,' . $inventario->id,
                 'name' => 'required|string|max:255',
-                'code' => 'nullable|string|max:100|unique:products,code,' . $product->id,
+                'code' => 'nullable|string|max:100|unique:products,code,' . $inventario->id,
                 'laboratory' => 'nullable|string|max:255',
                 'package_type' => 'required|string|max:100',
                 'presentation' => 'nullable|string|max:255',
@@ -156,14 +162,22 @@ class InventarioController extends Controller
             );
 
             // Calcular precio unitario
+            $precioVenta = $validated['precio_venta'] ?? 0;
+            $unitsPerBox = $validated['units_per_box'] ?? 1;
+            
+            // Si el usuario no proporcionó precio unitario, lo calculamos
             $precioVentaUnitario = $validated['precio_venta_unitario'] ?? 0;
+            if ($precioVentaUnitario <= 0 && $unitsPerBox > 0) {
+                $precioVentaUnitario = $precioVenta / $unitsPerBox;
+            }
 
             // Calcular ganancia
-            $ganancia = $validated['precio_venta'] - $validated['cost_price'];
+            $ganancia = $precioVenta - $validated['cost_price'];
             $gananciaTotal = $ganancia * $stockBoxes;
 
             // Actualizar producto
-            $product->update([
+            $inventario->update([
+                'barcode' => $validated['barcode'] ?? $inventario->barcode,
                 'name' => $validated['name'],
                 'code' => $validated['code'],
                 'laboratory' => $validated['laboratory'],
@@ -186,7 +200,7 @@ class InventarioController extends Controller
 
             return redirect()
                 ->route('inventario.index')
-                ->with('success', "Producto '{$product->name}' actualizado exitosamente");
+                ->with('success', "Producto '{$inventario->name}' actualizado exitosamente");
         } catch (\Exception $e) {
             \Log::error('Error al actualizar producto: ' . $e->getMessage());
             return redirect()->back()
@@ -195,53 +209,13 @@ class InventarioController extends Controller
         }
     }
 
-    public function destroy($id)
+    public function destroy(Product $inventario)
     {
-        // Log de inicio
-        \Log::info("=== INICIO DESTROY ===");
-        \Log::info("ID recibido: " . $id);
-        \Log::info("Tipo de ID: " . gettype($id));
-        
         try {
-            // Verificar que el ID es válido
-            if (!is_numeric($id) || $id <= 0) {
-                \Log::error("ID inválido: {$id}");
-                return redirect()->route('inventario.index')
-                    ->with('error', 'ID de producto inválido');
-            }
+            $productName = $inventario->name;
+            $deleted = $inventario->delete();
             
-            // Contar productos antes
-            $countBefore = Product::count();
-            \Log::info("Productos antes de eliminar: {$countBefore}");
-            
-            // Buscar el producto
-            $product = Product::where('id', $id)->first();
-            \Log::info("Producto encontrado: " . ($product ? 'SI' : 'NO'));
-            
-            if (!$product) {
-                \Log::error("Producto con ID {$id} no encontrado en la base de datos");
-                return redirect()->route('inventario.index')
-                    ->with('error', "No se encontró el producto con ID {$id}");
-            }
-            
-            $productName = $product->name;
-            \Log::info("Nombre del producto: {$productName}");
-            
-            // Eliminar usando query builder directo
-            $deleted = \DB::table('products')->where('id', $id)->delete();
-            \Log::info("Filas eliminadas por query builder: {$deleted}");
-            
-            // Contar productos después
-            $countAfter = Product::count();
-            \Log::info("Productos después de eliminar: {$countAfter}");
-            
-            // Verificar que se eliminó
-            $verification = Product::find($id);
-            \Log::info("Verificación - producto aún existe: " . ($verification ? 'SI' : 'NO'));
-            
-            if ($deleted > 0 && !$verification && $countAfter < $countBefore) {
-                \Log::info("=== ELIMINACIÓN EXITOSA ===");
-                
+            if ($deleted) {
                 if (request()->expectsJson()) {
                     return response()->json([
                         'success' => true, 
@@ -252,8 +226,6 @@ class InventarioController extends Controller
                 return redirect()->route('inventario.index')
                     ->with('success', "Producto '{$productName}' eliminado exitosamente");
             } else {
-                \Log::error("=== ELIMINACIÓN FALLÓ ===");
-                
                 if (request()->expectsJson()) {
                     return response()->json(['success' => false, 'message' => 'No se pudo eliminar el producto'], 500);
                 }
@@ -263,10 +235,7 @@ class InventarioController extends Controller
             }
             
         } catch (\Exception $e) {
-            \Log::error("=== ERROR EN DESTROY ===");
-            \Log::error("Mensaje: " . $e->getMessage());
-            \Log::error("Archivo: " . $e->getFile() . " Línea: " . $e->getLine());
-            \Log::error("Stack trace: " . $e->getTraceAsString());
+            \Log::error("Error en destroy: " . $e->getMessage());
             
             if (request()->expectsJson()) {
                 return response()->json(['success' => false, 'message' => 'Error interno: ' . $e->getMessage()], 500);

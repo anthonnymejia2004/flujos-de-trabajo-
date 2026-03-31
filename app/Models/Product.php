@@ -32,6 +32,17 @@ class Product extends Model
         'expiration_date'
     ];
 
+    protected $casts = [
+        'expiration_date' => 'date',
+        'cost_price' => 'float',
+        'precio_venta' => 'float',
+        'precio_venta_unitario' => 'float',
+        'stock_boxes' => 'integer',
+        'units_per_box' => 'integer',
+        'stock_loose' => 'integer',
+        'total_units' => 'integer',
+    ];
+
     // Tu lógica de IVA Híbrido
     protected $appends = ['precio_venta'];
 
