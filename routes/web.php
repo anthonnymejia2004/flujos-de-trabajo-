@@ -34,16 +34,18 @@ Route::get('/csrf-token', function() {
 //     Route::get('/status', [App\Http\Controllers\ElectronController::class, 'getStatus']);
 // });
 
-// Rutas de API para Aplicación de Escritorio
-Route::prefix('api/desktop')->group(function () {
-    Route::get('/info', [DesktopController::class, 'getAppInfo']);
-    Route::get('/config', [DesktopController::class, 'getConfig']);
-    Route::get('/status', [DesktopController::class, 'getStatus']);
-    Route::post('/log-event', [DesktopController::class, 'logEvent']);
-    Route::post('/backup', [DesktopController::class, 'backup']);
-    Route::post('/restore', [DesktopController::class, 'restore']);
-    Route::get('/backups', [DesktopController::class, 'listBackups']);
-});
+// Rutas de API para Aplicación de Escritorio (solo accesibles desde localhost/Electron)
+Route::prefix('api/desktop')
+    ->middleware(\App\Http\Middleware\DesktopApiMiddleware::class)
+    ->group(function () {
+        Route::get('/info', [DesktopController::class, 'getAppInfo']);
+        Route::get('/config', [DesktopController::class, 'getConfig']);
+        Route::get('/status', [DesktopController::class, 'getStatus']);
+        Route::post('/log-event', [DesktopController::class, 'logEvent']);
+        Route::post('/backup', [DesktopController::class, 'backup']);
+        Route::post('/restore', [DesktopController::class, 'restore']);
+        Route::get('/backups', [DesktopController::class, 'listBackups']);
+    });
 
 // Rutas protegidas por autenticación
 Route::middleware('auth')->group(function () {
@@ -93,25 +95,4 @@ Route::middleware('auth')->group(function () {
 
     // Ruta de logout
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
-});
-
-// Ruta de prueba para eliminar producto
-Route::get('/test-delete/{id}', function($id) {
-    $product = App\Models\Product::find($id);
-    
-    if (!$product) {
-        return "Producto no encontrado";
-    }
-    
-    $name = $product->name;
-    $result = $product->delete();
-    
-    $check = App\Models\Product::find($id);
-    
-    return [
-        'producto' => $name,
-        'delete_result' => $result,
-        'aun_existe' => $check ? 'SI' : 'NO',
-        'total_productos' => App\Models\Product::count()
-    ];
 });
