@@ -32,7 +32,7 @@
         "productName": "Pharma-Sync",
         "directories": {
             "buildResources": "electron/assets",
-            "output": "build-output"
+            "output": "build-output-nsis"
         },
         "files": [
             "electron/**/*",
@@ -61,13 +61,15 @@
         ],
         "win": {
             "target": {
-                "target": "portable",
+                "target": "nsis",
                 "arch": ["x64"]
             },
             "icon": "electron/assets/icon.png"
         },
-        "portable": {
-            "artifactName": "Pharma-Sync-Portable.exe"
+        "nsis": {
+            "oneClick": false,
+            "allowToChangeInstallationDirectory": true,
+            "artifactName": "Pharma-Sync-Setup.exe"
         },
         "compression": "store",
         "removePackageScripts": true,

@@ -27,6 +27,8 @@ auth.json
 /builds
 /dist-native
 /native
+/build-output
+/build-output-nsis
 
 # ============================================
 # ARCHIVOS DE CACHÉ Y TEMPORALES
